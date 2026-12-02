@@ -258,6 +258,8 @@
             <option value="original">Original size (keep pixel dimensions)</option>
             <option value="9x13">9 × 13 cm</option>
             <option value="13x18">13 × 18 cm</option>
+            <option value="a4">A4 (21 × 29.7 cm)</option>
+            <option value="a3">A3 (29.7 × 42 cm)</option>
             <option value="custom">Custom size…</option>
           </select>
           <div class="custom-size" id="customSize">
@@ -285,6 +287,7 @@
             <option value="image/jpeg">JPEG</option>
             <option value="image/png">PNG</option>
             <option value="image/webp">WebP</option>
+            <option value="application/pdf">PDF (all photos in one document)</option>
           </select>
         </div>
         <div class="field" id="qualityField">
@@ -433,6 +436,8 @@
         if (preset === 'custom') {
           return { width: Number($('customWidth').value), height: Number($('customHeight').value), original: false };
         }
+        if (preset === 'a4') return { width: 21, height: 29.7, original: false };
+        if (preset === 'a3') return { width: 29.7, height: 42, original: false };
         const [w, h] = preset.split('x').map(Number);
         return { width: w, height: h, original: false };
       }
@@ -729,58 +734,88 @@
       async function processBatch() {
         if (state.busy || !state.files.length) return;
         let settings;
-        try { settings = validateSettings(); }
-        catch (error) { setStatus(error.message, true); return; }
-
-        state.busy = true;
-        renderFiles();
+        try { settings = validateSettings(); } catch (error) { setStatus(error.message, true); return; }
+        state.busy = true; renderFiles();
         $('resultPanel').classList.remove('visible');
         $('progressPanel').classList.add('visible');
         $('progressTitle').textContent = 'Creating bordered photos…';
         $('progressStatus').classList.remove('error');
         setProgress(0, state.files.length, 'Preparing the first photo…');
-        const mime = outputFormat.value;
+        const isPdf = outputFormat.value === 'application/pdf';
+        const mime = isPdf ? 'image/jpeg' : outputFormat.value;
         const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
         const quality = Number($('quality').value) / 100;
-        const entries = [];
-        const usedNames = new Set();
-        const filesToProcess = [...state.files];
+        const entries = [], usedNames = new Set(), filesToProcess = [...state.files];
         try {
           for (let i = 0; i < filesToProcess.length; i++) {
             const item = filesToProcess[i];
             setProgress(i, filesToProcess.length, `Processing ${item.file.name}`);
             const blob = await renderPhoto(item, settings, mime, quality);
-            // Some browsers may fall back to PNG when a requested canvas format is unsupported.
-            const actualExtension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
-            const name = getUniqueOutputName(item.file.name, actualExtension || extension, usedNames);
-            entries.push({ name, blob });
+            const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+            entries.push({ name: getUniqueOutputName(item.file.name, ext || extension, usedNames), blob });
             setProgress(i + 1, filesToProcess.length, `Finished ${item.file.name}`);
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await new Promise(resolve => setTimeout(resolve, 0));
           }
-          $('progressTitle').textContent = 'Packing your ZIP file…';
-          setProgress(filesToProcess.length, filesToProcess.length, 'Building one download with all processed photos…');
-          const zipBlob = await makeZip(entries);
-          if (state.zipUrl) URL.revokeObjectURL(state.zipUrl);
-          state.zipUrl = URL.createObjectURL(zipBlob);
+          let downloadBlob, downloadName, formatLabel;
           const size = getDimensions();
           const label = size.original ? 'Original pixel dimensions' : `${size.width}x${size.height}cm`;
-          const fileLabel = size.original ? 'original-size' : `${size.width}x${size.height}cm`;
-          const zipName = `bordered-photos-${fileLabel}.zip`;
-          const link = $('downloadLink');
-          link.href = state.zipUrl; link.download = zipName;
-          $('resultTitle').textContent = `${entries.length} bordered photo${entries.length === 1 ? '' : 's'} ready`;
-          $('resultDesc').textContent = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · ${extension.toUpperCase()} files · ZIP size ${formatBytes(zipBlob.size)}`;
+          if (isPdf) {
+            $('progressTitle').textContent = 'Combining photos into one PDF…';
+            downloadBlob = await makePdf(entries, settings.dpi);
+            downloadName = `photo-studio-${size.original ? 'original-size' : `${size.width}x${size.height}cm`}.pdf`;
+            formatLabel = 'one PDF document';
+          } else {
+            $('progressTitle').textContent = 'Packing your ZIP file…';
+            downloadBlob = await makeZip(entries);
+            downloadName = `bordered-photos-${size.original ? 'original-size' : `${size.width}x${size.height}cm`}.zip`;
+            formatLabel = `${extension.toUpperCase()} images in a ZIP`;
+          }
+          if (state.zipUrl) URL.revokeObjectURL(state.zipUrl);
+          state.zipUrl = URL.createObjectURL(downloadBlob);
+          const link = $('downloadLink'); link.href = state.zipUrl; link.download = downloadName;
+          $('resultTitle').textContent = isPdf ? `${entries.length} photos combined into one PDF` : `${entries.length} bordered photos ready`;
+          $('resultDesc').textContent = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · ${formatLabel} · ${formatBytes(downloadBlob.size)}`;
           $('resultPanel').classList.add('visible');
           $('progressTitle').textContent = 'All done';
-          setProgress(filesToProcess.length, filesToProcess.length, 'Your original photos have not been changed.');
+          setProgress(filesToProcess.length, filesToProcess.length, isPdf ? 'All photos are in one PDF document.' : 'Your original photos have not been changed.');
         } catch (error) {
-          console.error(error);
-          $('progressTitle').textContent = 'Could not finish';
+          console.error(error); $('progressTitle').textContent = 'Could not finish';
           setStatus(error && error.message ? error.message : 'Something went wrong while processing the photos.', true);
-        } finally {
-          state.busy = false;
-          renderFiles();
+        } finally { state.busy = false; renderFiles(); }
+      }
+
+      async function makePdf(entries, dpi) {
+        const enc = new TextEncoder(), chunks = [], offsets = [0];
+        let length = 0;
+        const push = value => { const bytes = typeof value === 'string' ? enc.encode(value) : value; chunks.push(bytes); length += bytes.length; };
+        push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+        const pageIds = entries.map((_, i) => 3 + i * 3), count = 2 + entries.length * 3;
+        const object = (id, parts) => { offsets[id] = length; push(`${id} 0 obj\n`); parts.forEach(push); push('\nendobj\n'); };
+        object(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+        object(2, [`<< /Type /Pages /Count ${entries.length} /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] >>`]);
+        for (let i = 0; i < entries.length; i++) {
+          const bitmap = await createImageBitmap(entries[i].blob);
+          const width = bitmap.width, height = bitmap.height;
+          let jpg;
+          try {
+            const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+            const ctx = canvas.getContext('2d', { alpha: false }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, height); ctx.drawImage(bitmap, 0, 0);
+            jpg = new Uint8Array(await (await canvasBlob(canvas, 'image/jpeg', 0.96)).arrayBuffer());
+            canvas.width = 1; canvas.height = 1;
+          } finally { if (bitmap.close) bitmap.close(); }
+          const pw = width / dpi * 72, ph = height / dpi * 72, pid = pageIds[i], iid = pid + 1, cid = pid + 2;
+          object(pid, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(3)} ${ph.toFixed(3)}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`]);
+          object(iid, [`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`, jpg, '\nendstream']);
+          const content = `q\n${pw.toFixed(3)} 0 0 ${ph.toFixed(3)} 0 0 cm\n/Im0 Do\nQ`;
+          object(cid, [`<< /Length ${enc.encode(content).length} >>\nstream\n${content}\nendstream`]);
+          setProgress(i + 1, entries.length, `Adding page ${i + 1} of ${entries.length} to PDF…`);
+          await new Promise(resolve => setTimeout(resolve, 0));
         }
+        const xref = length;
+        push(`xref\n0 ${count + 1}\n0000000000 65535 f \n`);
+        for (let id = 1; id <= count; id++) push(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
+        push(`trailer\n<< /Size ${count + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+        return new Blob(chunks, { type: 'application/pdf' });
       }
 
       const OFFLINE_DECODER_ASSETS = [
@@ -880,7 +915,7 @@
       dropZone.addEventListener('drop', (event) => addFiles(event.dataTransfer.files));
       $('sizePreset').addEventListener('change', () => $('customSize').classList.toggle('visible', $('sizePreset').value === 'custom'));
       $('quality').addEventListener('input', () => $('qualityValue').textContent = `${$('quality').value}%`);
-      outputFormat.addEventListener('change', () => $('qualityField').style.opacity = outputFormat.value === 'image/png' ? '.45' : '1');
+      outputFormat.addEventListener('change', () => { $('qualityField').style.opacity = ['image/png', 'application/pdf'].includes(outputFormat.value) ? '.45' : '1'; });
       window.addEventListener('beforeunload', () => {
         for (const item of state.files) if (item.url) URL.revokeObjectURL(item.url);
         if (state.zipUrl) URL.revokeObjectURL(state.zipUrl);
