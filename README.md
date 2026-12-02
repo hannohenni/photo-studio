@@ -29,6 +29,10 @@ The manifest and service worker use relative paths, so both a user/organization 
 
 The HEIC/RAW decoder libraries are downloaded from jsDelivr the first time offline support is prepared. The service worker caches them locally; the photo files themselves are never sent to a server. If you skip decoder preparation, standard browser-readable formats (JPG, PNG and WebP) still work offline, but HEIC/RAW decoding may require an internet connection until its decoder assets have been cached.
 
+## Print sizes and PDF export
+
+Available print presets include 9 × 13 cm, 10 × 15 cm, 13 × 18 cm, A4 and A3, plus original pixel dimensions and a custom size. Choose **PDF (all photos in one document)** under Image File Format to export the processed batch as one multi-page PDF, with one photo per page. PDF pages use the selected print dimensions and DPI; for Original size, page dimensions are derived from the image pixel dimensions and selected DPI.
+
 ## Appearance
 
 The interface automatically follows the device or browser setting for light and dark appearance. Change your system appearance setting and Photo Studio switches with it; there is no separate theme setting to manage.
