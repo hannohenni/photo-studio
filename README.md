@@ -31,7 +31,7 @@ The HEIC/RAW decoder libraries are downloaded from jsDelivr the first time offli
 
 ## Print sizes and PDF export
 
-Available print presets include 9 × 13 cm, 10 × 15 cm, 13 × 18 cm, A4 and A3, plus original pixel dimensions and a custom size. Choose **PDF (all photos in one document)** under Image File Format to export the processed batch as one multi-page PDF, with one photo per page. PDF pages use the selected print dimensions and DPI; for Original size, page dimensions are derived from the image pixel dimensions and selected DPI.
+Available print presets include 9 × 13 cm, 10 × 15 cm, 13 × 18 cm, A4 and A3, plus original pixel dimensions and a custom size. Choose **PDF (all photos in one document)** under Image File Format to export the processed batch as one multi-page PDF, with one photo per page. PDF pages use the selected print dimensions and DPI; for Original size, page dimensions are derived from the image pixel dimensions and selected DPI. Choose **PDF (mosaic — multiple photos per sheet)** to fit as many complete photos as possible onto one sheet. The sheet can be A5, A4, A3, A2, US Letter, US Legal or a custom size; the app automatically chooses portrait or landscape orientation. Mosaic export requires a fixed print size rather than Original size.
 
 ## Appearance
 
