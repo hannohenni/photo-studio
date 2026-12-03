@@ -288,7 +288,18 @@
             <option value="image/png">PNG</option>
             <option value="image/webp">WebP</option>
             <option value="application/pdf">PDF (all photos in one document)</option>
+            <option value="application/pdf-mosaic">PDF (mosaic — multiple photos per sheet)</option>
           </select>
+        </div>
+        <div class="field" id="mosaicSheetField" hidden>
+          <label for="mosaicSheetSize">Mosaic sheet size <span class="hint">one sheet, landscape or portrait as needed</span></label>
+          <select id="mosaicSheetSize">
+            <option value="a5">A5 (14.8 × 21 cm)</option><option value="a4" selected>A4 (21 × 29.7 cm)</option><option value="a3">A3 (29.7 × 42 cm)</option><option value="a2">A2 (42 × 59.4 cm)</option><option value="letter">US Letter (21.59 × 27.94 cm)</option><option value="legal">US Legal (21.59 × 35.56 cm)</option><option value="custom">Custom sheet…</option>
+          </select>
+          <div class="custom-size" id="mosaicCustomSize"><div class="two-cols">
+            <div><label for="mosaicSheetWidth">Width</label><div class="unit-wrap"><input id="mosaicSheetWidth" type="number" min="5" max="100" step="0.1" value="21"><span class="unit">cm</span></div></div>
+            <div><label for="mosaicSheetHeight">Height</label><div class="unit-wrap"><input id="mosaicSheetHeight" type="number" min="5" max="100" step="0.1" value="29.7"><span class="unit">cm</span></div></div>
+          </div></div>
         </div>
         <div class="field" id="qualityField">
           <label for="quality">Image quality <span class="hint">for JPEG / WebP</span></label>
@@ -440,6 +451,12 @@
         if (preset === 'a3') return { width: 29.7, height: 42, original: false };
         const [w, h] = preset.split('x').map(Number);
         return { width: w, height: h, original: false };
+      }
+      function getMosaicSheetDimensions() {
+        const preset = $('mosaicSheetSize').value;
+        const sizes = { a5: [14.8, 21], a4: [21, 29.7], a3: [29.7, 42], a2: [42, 59.4], letter: [21.59, 27.94], legal: [21.59, 35.56] };
+        if (preset === 'custom') return { width: Number($('mosaicSheetWidth').value), height: Number($('mosaicSheetHeight').value) };
+        const [width, height] = sizes[preset]; return { width, height };
       }
       function validateSettings() {
         const dimensions = getDimensions();
@@ -734,54 +751,100 @@
       async function processBatch() {
         if (state.busy || !state.files.length) return;
         let settings;
-        try { settings = validateSettings(); } catch (error) { setStatus(error.message, true); return; }
+        try {
+          settings = validateSettings();
+          if (outputFormat.value === 'application/pdf-mosaic' && settings.original) throw new Error('Choose a fixed print size (for example 10 × 15 cm) for a PDF mosaic. Original size cannot be tiled consistently.');
+          if (outputFormat.value === 'application/pdf-mosaic') {
+            const sheet = getMosaicSheetDimensions();
+            if (!Number.isFinite(sheet.width) || !Number.isFinite(sheet.height) || sheet.width < 5 || sheet.height < 5 || sheet.width > 100 || sheet.height > 100) throw new Error('Enter mosaic sheet dimensions between 5 and 100 cm.');
+          }
+        } catch (error) { setStatus(error.message, true); return; }
         state.busy = true; renderFiles();
-        $('resultPanel').classList.remove('visible');
-        $('progressPanel').classList.add('visible');
-        $('progressTitle').textContent = 'Creating bordered photos…';
-        $('progressStatus').classList.remove('error');
+        $('resultPanel').classList.remove('visible'); $('progressPanel').classList.add('visible');
+        $('progressTitle').textContent = 'Creating bordered photos…'; $('progressStatus').classList.remove('error');
         setProgress(0, state.files.length, 'Preparing the first photo…');
-        const isPdf = outputFormat.value === 'application/pdf';
+        const isMosaic = outputFormat.value === 'application/pdf-mosaic';
+        const isPdf = outputFormat.value === 'application/pdf' || isMosaic;
         const mime = isPdf ? 'image/jpeg' : outputFormat.value;
         const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
         const quality = Number($('quality').value) / 100;
         const entries = [], usedNames = new Set(), filesToProcess = [...state.files];
         try {
           for (let i = 0; i < filesToProcess.length; i++) {
-            const item = filesToProcess[i];
-            setProgress(i, filesToProcess.length, `Processing ${item.file.name}`);
+            const item = filesToProcess[i]; setProgress(i, filesToProcess.length, `Processing ${item.file.name}`);
             const blob = await renderPhoto(item, settings, mime, quality);
             const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
             entries.push({ name: getUniqueOutputName(item.file.name, ext || extension, usedNames), blob });
             setProgress(i + 1, filesToProcess.length, `Finished ${item.file.name}`);
             await new Promise(resolve => setTimeout(resolve, 0));
           }
-          let downloadBlob, downloadName, formatLabel;
-          const size = getDimensions();
-          const label = size.original ? 'Original pixel dimensions' : `${size.width}x${size.height}cm`;
-          if (isPdf) {
+          let downloadBlob, downloadName, resultTitle, resultDescription, statusMessage;
+          const size = getDimensions(), label = size.original ? 'Original pixel dimensions' : `${size.width} × ${size.height} cm`;
+          if (isMosaic) {
+            const sheet = getMosaicSheetDimensions(); $('progressTitle').textContent = 'Arranging photos on the mosaic sheet…';
+            const mosaic = await makeMosaic(entries, settings.dpi, sheet);
+            downloadBlob = await makePdf([{ name: 'photo-mosaic.jpg', blob: mosaic.blob }], settings.dpi);
+            downloadName = `photo-studio-mosaic-${sheet.width}x${sheet.height}cm.pdf`;
+            resultTitle = `Mosaic created · ${mosaic.placed} photos on one sheet`;
+            resultDescription = `${label} per photo · ${sheet.width} × ${sheet.height} cm sheet (${mosaic.orientation}) · ${settings.dpi} DPI · ${formatBytes(downloadBlob.size)}`;
+            statusMessage = `${mosaic.placed} of ${entries.length} photos fitted on the single sheet.`;
+          } else if (isPdf) {
             $('progressTitle').textContent = 'Combining photos into one PDF…';
             downloadBlob = await makePdf(entries, settings.dpi);
             downloadName = `photo-studio-${size.original ? 'original-size' : `${size.width}x${size.height}cm`}.pdf`;
-            formatLabel = 'one PDF document';
+            resultTitle = `${entries.length} photos combined into one PDF`;
+            resultDescription = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · one photo per page · ${formatBytes(downloadBlob.size)}`;
+            statusMessage = 'All photos are in the PDF document.';
           } else {
-            $('progressTitle').textContent = 'Packing your ZIP file…';
-            downloadBlob = await makeZip(entries);
+            $('progressTitle').textContent = 'Packing your ZIP file…'; downloadBlob = await makeZip(entries);
             downloadName = `bordered-photos-${size.original ? 'original-size' : `${size.width}x${size.height}cm`}.zip`;
-            formatLabel = `${extension.toUpperCase()} images in a ZIP`;
+            resultTitle = `${entries.length} bordered photos ready`;
+            resultDescription = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · ${extension.toUpperCase()} images in a ZIP · ${formatBytes(downloadBlob.size)}`;
+            statusMessage = 'Your original photos have not been changed.';
           }
           if (state.zipUrl) URL.revokeObjectURL(state.zipUrl);
           state.zipUrl = URL.createObjectURL(downloadBlob);
           const link = $('downloadLink'); link.href = state.zipUrl; link.download = downloadName;
-          $('resultTitle').textContent = isPdf ? `${entries.length} photos combined into one PDF` : `${entries.length} bordered photos ready`;
-          $('resultDesc').textContent = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · ${formatLabel} · ${formatBytes(downloadBlob.size)}`;
-          $('resultPanel').classList.add('visible');
-          $('progressTitle').textContent = 'All done';
-          setProgress(filesToProcess.length, filesToProcess.length, isPdf ? 'All photos are in one PDF document.' : 'Your original photos have not been changed.');
+          $('resultTitle').textContent = resultTitle; $('resultDesc').textContent = resultDescription;
+          $('resultPanel').classList.add('visible'); $('progressTitle').textContent = 'All done';
+          setProgress(filesToProcess.length, filesToProcess.length, statusMessage);
         } catch (error) {
           console.error(error); $('progressTitle').textContent = 'Could not finish';
           setStatus(error && error.message ? error.message : 'Something went wrong while processing the photos.', true);
         } finally { state.busy = false; renderFiles(); }
+      }
+
+      async function makeMosaic(entries, dpi, sheet) {
+        const gap = Math.round(3 / 25.4 * dpi), margin = Math.round(5 / 25.4 * dpi);
+        const candidates = [{width:sheet.width,height:sheet.height,orientation:'portrait'},{width:sheet.height,height:sheet.width,orientation:'landscape'}];
+        let best = null;
+        const bitmaps = [];
+        try {
+          for (const entry of entries) bitmaps.push(await createImageBitmap(entry.blob));
+          for (const candidate of candidates) {
+            const pageW = Math.round(candidate.width / 2.54 * dpi), pageH = Math.round(candidate.height / 2.54 * dpi);
+            const availableW = pageW - margin * 2, availableH = pageH - margin * 2;
+            const sorters = [(a,b)=>b.height-a.height||b.width-a.width,(a,b)=>b.width-a.width||b.height-a.height];
+            for (const sorter of sorters) {
+              const ordered = bitmaps.map((bitmap,index)=>({bitmap,index,width:bitmap.width,height:bitmap.height})).sort(sorter);
+              let x=0,y=0,rowH=0; const placed=[];
+              for (const item of ordered) {
+                if (item.width > availableW || item.height > availableH) continue;
+                if (x && x + item.width > availableW) { y += rowH + gap; x = 0; rowH = 0; }
+                if (y + item.height > availableH) continue;
+                placed.push({...item,x:margin+x,y:margin+y}); x += item.width + gap; rowH=Math.max(rowH,item.height);
+              }
+              if (!best || placed.length > best.placed.length) best={...candidate,pageW,pageH,placed};
+            }
+          }
+          if (!best || !best.placed.length) throw new Error('None of the selected photos fit on this sheet. Choose a larger sheet or a smaller print size.');
+          const canvas=document.createElement('canvas'); canvas.width=best.pageW; canvas.height=best.pageH;
+          const ctx=canvas.getContext('2d',{alpha:false}); if(!ctx) throw new Error('Your browser could not create the mosaic canvas.');
+          ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+          for(const item of best.placed) ctx.drawImage(item.bitmap,item.x,item.y,item.width,item.height);
+          const blob=await canvasBlob(canvas,'image/jpeg',0.96); canvas.width=1; canvas.height=1;
+          return {blob,placed:best.placed.length,orientation:best.orientation};
+        } finally { for(const bitmap of bitmaps) if(bitmap.close) bitmap.close(); }
       }
 
       async function makePdf(entries, dpi) {
@@ -915,7 +978,16 @@
       dropZone.addEventListener('drop', (event) => addFiles(event.dataTransfer.files));
       $('sizePreset').addEventListener('change', () => $('customSize').classList.toggle('visible', $('sizePreset').value === 'custom'));
       $('quality').addEventListener('input', () => $('qualityValue').textContent = `${$('quality').value}%`);
-      outputFormat.addEventListener('change', () => { $('qualityField').style.opacity = ['image/png', 'application/pdf'].includes(outputFormat.value) ? '.45' : '1'; });
+      function updateFormatOptions() {
+        const mosaic = outputFormat.value === 'application/pdf-mosaic';
+        $('mosaicSheetField').hidden = !mosaic;
+        $('mosaicCustomSize').classList.toggle('visible', mosaic && $('mosaicSheetSize').value === 'custom');
+        $('qualityField').style.opacity = ['image/png', 'application/pdf', 'application/pdf-mosaic'].includes(outputFormat.value) ? '.45' : '1';
+        processButton.lastChild.textContent = mosaic ? ' Create mosaic PDF' : ' Process photos & create ZIP';
+      }
+      outputFormat.addEventListener('change', updateFormatOptions);
+      $('mosaicSheetSize').addEventListener('change', updateFormatOptions);
+      updateFormatOptions();
       window.addEventListener('beforeunload', () => {
         for (const item of state.files) if (item.url) URL.revokeObjectURL(item.url);
         if (state.zipUrl) URL.revokeObjectURL(state.zipUrl);
