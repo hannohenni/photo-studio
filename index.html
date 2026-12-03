@@ -221,22 +221,22 @@
         </div>
       </div>
       <h1>Photo Studio</h1>
-      <p class="intro">Prepare a batch of photos for printing. Add consistent white borders, choose a standard or custom print size—or keep each photo at its original pixel dimensions—set the resolution and output format, then download everything together as a ZIP. Supports JPG, PNG, WebP, HEIC, Canon CR2 and DNG files.</p>
+      <p class="intro">Prepare a batch of photos for printing. Add consistent white borders, choose a standard or custom print size—or keep each photo at its original pixel dimensions—set the resolution and output format, then download everything together as a ZIP. Supports JPG, PNG, WebP, HEIC, Canon CR2, DNG and multi-page PDF imports.</p>
     </header>
 
     <div class="layout">
       <section class="panel" aria-labelledby="photos-title">
         <div class="panel-head">
           <h2 class="panel-title" id="photos-title">1. Add your photos</h2>
-          <span class="subtle">JPG · PNG · WebP · HEIC · CR2 · DNG</span>
+          <span class="subtle">JPG · PNG · WebP · HEIC · CR2 · DNG · PDF</span>
         </div>
-        <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif,.cr2,.dng" multiple hidden>
+        <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.cr2,.dng,.pdf" multiple hidden>
         <div class="upload-area" id="dropZone" tabindex="0" role="button" aria-label="Choose photos or drop them here">
           <div class="upload-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/><path d="M12 8v5m-2.5-2.5L12 8l2.5 2.5"/></svg>
           </div>
           <div class="upload-main">Drop your photos here</div>
-          <div class="upload-secondary">or <span class="browse">browse files</span><br>JPG, PNG, WebP, HEIC, Canon CR2 and DNG files are supported.</div>
+          <div class="upload-secondary">or <span class="browse">browse files</span><br>JPG, PNG, WebP, HEIC, Canon CR2, DNG and PDF files are supported. Each PDF page is imported as a separate photo.</div>
         </div>
         <div class="file-area">
           <div class="file-toolbar">
@@ -346,7 +346,10 @@
       'use strict';
       const $ = (id) => document.getElementById(id);
       const state = { files: [], busy: false, zipUrl: null };
-      const supportedExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'cr2', 'dng']);
+      const supportedExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'cr2', 'dng', 'pdf']);
+      const PDFJS_MODULE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+      const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+      let pdfJsPromise = null;
       let flashRawPromise = null;
       let heic2anyPromise = null;
 
@@ -363,21 +366,65 @@
       function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
       }
-      function addFiles(fileList) {
+      async function getPdfJs() {
+        if (!pdfJsPromise) pdfJsPromise = import(PDFJS_MODULE).then((pdfjs) => {
+          pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+          return pdfjs;
+        });
+        return pdfJsPromise;
+      }
+      async function expandPdf(file) {
+        const pdfjs = await getPdfJs();
+        const pdfDocument = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        const pages = [];
+        try {
+          for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
+            setStatus(`Importing pages from ${file.name}… page ${pageNumber} of ${pdfDocument.numPages}`);
+            const page = await pdfDocument.getPage(pageNumber);
+            const base = page.getViewport({ scale: 1 });
+            const scale = Math.min(2, 3000 / Math.max(base.width, base.height));
+            const viewport = page.getViewport({ scale: Math.max(.5, scale) });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+            const context = canvas.getContext('2d', { alpha: false });
+            if (!context) throw new Error('Your browser could not create a canvas for the PDF page.');
+            context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height);
+            await page.render({ canvasContext: context, viewport }).promise;
+            const blob = await canvasBlob(canvas, 'image/png');
+            canvas.width = 1; canvas.height = 1;
+            const pageName = `${file.name.slice(0, -4)}-page-${String(pageNumber).padStart(3, '0')}.png`;
+            const imageFile = new File([blob], pageName, { type: 'image/png', lastModified: file.lastModified });
+            pages.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file: imageFile, url: URL.createObjectURL(imageFile), ext: 'png' });
+            page.cleanup();
+          }
+        } finally { await pdfDocument.destroy(); }
+        return pages;
+      }
+      async function addFiles(fileList) {
         const incoming = Array.from(fileList || []);
-        let added = 0;
-        let skipped = 0;
+        let added = 0, skipped = 0;
         for (const file of incoming) {
           const ext = getExtension(file.name);
           if (!supportedExtensions.has(ext)) { skipped++; continue; }
+          if (ext === 'pdf') {
+            try {
+              const pages = await expandPdf(file);
+              state.files.push(...pages); added += pages.length;
+            } catch (error) {
+              console.error(error);
+              setStatus(`Could not import ${file.name}: ${error.message || 'PDF could not be read.'}`, true);
+            }
+            renderFiles();
+            continue;
+          }
           const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
           const isBrowserImage = ['jpg', 'jpeg', 'png', 'webp'].includes(ext);
           state.files.push({ id, file, url: isBrowserImage ? URL.createObjectURL(file) : null, ext });
           added++;
         }
         renderFiles();
-        if (incoming.length && !added) setStatus('No supported images found. Choose JPG, PNG, WebP, HEIC, CR2 or DNG files.', true);
-        else if (skipped) setStatus(`${skipped} unsupported file(s) skipped. Supported: JPG, PNG, WebP, HEIC, CR2 and DNG.`, true);
+        if (incoming.length && !added && !skipped) setStatus('No pages or supported images could be imported.', true);
+        else if (skipped) setStatus(`${skipped} unsupported file(s) skipped. Supported: JPG, PNG, WebP, HEIC, CR2, DNG and PDF.`, true);
         else if (added) clearStatus();
       }
       function getExtension(name) {
@@ -888,7 +935,9 @@
         'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/browser.js',
         'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/flashraw_simd.wasm',
         'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/flashraw.wasm',
-        'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/flashraw_simd_jxl.wasm'
+        'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/flashraw_simd_jxl.wasm',
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs',
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs'
       ];
       let installPromptEvent = null;
 
