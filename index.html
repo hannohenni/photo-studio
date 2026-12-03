@@ -197,7 +197,7 @@
     @media (max-width: 760px) {
       body { padding: 28px 14px 45px; }
       .layout { grid-template-columns: 1fr; }
-      .settings { order: -1; }
+      /* Keep the DOM order on narrow screens: photos first, settings second. */
       .bottom { align-items: stretch; flex-direction: column; }
       .bottom .primary { width: 100%; }
       .file-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
