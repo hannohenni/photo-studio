@@ -757,6 +757,8 @@
           if (outputFormat.value === 'application/pdf-mosaic') {
             const sheet = getMosaicSheetDimensions();
             if (!Number.isFinite(sheet.width) || !Number.isFinite(sheet.height) || sheet.width < 5 || sheet.height < 5 || sheet.width > 100 || sheet.height > 100) throw new Error('Enter mosaic sheet dimensions between 5 and 100 cm.');
+            const sheetPxW = Math.round(sheet.width / 2.54 * settings.dpi), sheetPxH = Math.round(sheet.height / 2.54 * settings.dpi);
+            if (sheetPxW * sheetPxH > 80000000 || Math.max(sheetPxW, sheetPxH) > 12000) throw new Error('This sheet is too large to render safely at the selected DPI. Choose a smaller sheet or lower the resolution.');
           }
         } catch (error) { setStatus(error.message, true); return; }
         state.busy = true; renderFiles();
