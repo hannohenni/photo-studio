@@ -33,6 +33,10 @@ The HEIC/RAW decoder libraries are downloaded from jsDelivr the first time offli
 
 Available print presets include 9 × 13 cm, 10 × 15 cm, 13 × 18 cm, A4 and A3, plus original pixel dimensions and a custom size. Choose **PDF (all photos in one document)** under Image File Format to export the processed batch as one multi-page PDF, with one photo per page. PDF pages use the selected print dimensions and DPI; for Original size, page dimensions are derived from the image pixel dimensions and selected DPI. Choose **PDF (mosaic — multiple photos per sheet)** to fit as many complete photos as possible onto one sheet. The sheet can be A5, A4, A3, A2, US Letter, US Legal or a custom size; the app automatically chooses portrait or landscape orientation. Mosaic export requires a fixed print size rather than Original size.
 
+## GIF import and export
+
+GIF files, including animated GIFs, can be imported. Choose **GIF (animated where supported)** as the output format to apply the selected print size and border to every animation frame and export an animated GIF. Frame timing and looping are retained; still images are exported as single-frame GIFs. Other output formats use the first frame of an animated GIF.
+
 ## Appearance
 
 The interface automatically follows the device or browser setting for light and dark appearance. Change your system appearance setting and Photo Studio switches with it; there is no separate theme setting to manage.
@@ -43,7 +47,7 @@ On supported browsers, use the **Install app** button when it appears. On iPhone
 
 ## Updating the app
 
-When you publish a new version, change `CACHE_VERSION` in `sw.js` whenever you publish another update (for example, from `photo-studio-v2` to `photo-studio-v3`). The new service worker will install a fresh app-shell cache and remove the previous Photo Studio cache after activation.
+When you publish a new version, change `CACHE_VERSION` in `sw.js` whenever you publish another update (for example, from `photo-studio-v6` to `photo-studio-v7`). The new service worker will install a fresh app-shell cache and remove the previous Photo Studio cache after activation.
 
 ## Privacy
 
