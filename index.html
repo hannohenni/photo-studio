@@ -221,22 +221,22 @@
         </div>
       </div>
       <h1>Photo Studio</h1>
-      <p class="intro">Prepare a batch of photos for printing. Add consistent white borders, choose a standard or custom print size—or keep each photo at its original pixel dimensions—set the resolution and output format, then download everything together as a ZIP. Supports JPG, PNG, WebP, HEIC, Canon CR2, DNG and multi-page PDF imports.</p>
+      <p class="intro">Prepare a batch of photos for printing. Add consistent white borders, choose a standard or custom print size—or keep each photo at its original pixel dimensions—set the resolution and output format, then download everything together as a ZIP. Supports JPG, PNG, WebP, GIF, HEIC, Canon CR2, DNG and multi-page PDF imports.</p>
     </header>
 
     <div class="layout">
       <section class="panel" aria-labelledby="photos-title">
         <div class="panel-head">
           <h2 class="panel-title" id="photos-title">1. Add your photos</h2>
-          <span class="subtle">JPG · PNG · WebP · HEIC · CR2 · DNG · PDF</span>
+          <span class="subtle">JPG · PNG · WebP · GIF · HEIC · CR2 · DNG · PDF</span>
         </div>
-        <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.cr2,.dng,.pdf" multiple hidden>
+        <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.cr2,.dng,.pdf" multiple hidden>
         <div class="upload-area" id="dropZone" tabindex="0" role="button" aria-label="Choose photos or drop them here">
           <div class="upload-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/><path d="M12 8v5m-2.5-2.5L12 8l2.5 2.5"/></svg>
           </div>
           <div class="upload-main">Drop your photos here</div>
-          <div class="upload-secondary">or <span class="browse">browse files</span><br>JPG, PNG, WebP, HEIC, Canon CR2, DNG and PDF files are supported. Each PDF page is imported as a separate photo.</div>
+          <div class="upload-secondary">or <span class="browse">browse files</span><br>JPG, PNG, WebP, GIF (including animated), HEIC, Canon CR2, DNG and PDF files are supported. Each PDF page is imported as a separate photo.</div>
         </div>
         <div class="file-area">
           <div class="file-toolbar">
@@ -287,6 +287,7 @@
             <option value="image/jpeg">JPEG</option>
             <option value="image/png">PNG</option>
             <option value="image/webp">WebP</option>
+            <option value="image/gif">GIF (animated where supported)</option>
             <option value="application/pdf">PDF (all photos in one document)</option>
             <option value="application/pdf-mosaic">PDF (mosaic — multiple photos per sheet)</option>
           </select>
@@ -318,7 +319,7 @@
         <div class="privacy-actions">
           <span>Your photos stay on your device.<br>Images are processed locally.</span>
           <button class="offline-button" id="prepareOfflineButton" type="button">Prepare offline support</button>
-          <span class="offline-help" id="offlineHelp">Caches the HEIC and RAW decoders for use without internet.</span>
+          <span class="offline-help" id="offlineHelp">Caches the HEIC, RAW and GIF decoders for use without internet.</span>
         </div>
       </div>
       <button class="primary" id="processButton" type="button" disabled>
@@ -346,9 +347,14 @@
       'use strict';
       const $ = (id) => document.getElementById(id);
       const state = { files: [], busy: false, zipUrl: null };
-      const supportedExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'cr2', 'dng', 'pdf']);
+      const supportedExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'cr2', 'dng', 'pdf']);
       const PDFJS_MODULE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
       const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+      const GIFUCT_MODULE = 'https://cdn.jsdelivr.net/npm/gifuct-js@2.1.2/+esm';
+      const GIF_ENCODER_SCRIPT = 'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js';
+      const GIF_WORKER_SCRIPT = 'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js';
+      let gifuctPromise = null;
+      let gifEncoderPromise = null;
       let pdfJsPromise = null;
       let flashRawPromise = null;
       let heic2anyPromise = null;
@@ -418,13 +424,13 @@
             continue;
           }
           const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-          const isBrowserImage = ['jpg', 'jpeg', 'png', 'webp'].includes(ext);
+          const isBrowserImage = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext);
           state.files.push({ id, file, url: isBrowserImage ? URL.createObjectURL(file) : null, ext });
           added++;
         }
         renderFiles();
         if (incoming.length && !added && !skipped) setStatus('No pages or supported images could be imported.', true);
-        else if (skipped) setStatus(`${skipped} unsupported file(s) skipped. Supported: JPG, PNG, WebP, HEIC, CR2, DNG and PDF.`, true);
+        else if (skipped) setStatus(`${skipped} unsupported file(s) skipped. Supported: JPG, PNG, WebP, GIF, HEIC, CR2, DNG and PDF.`, true);
         else if (added) clearStatus();
       }
       function getExtension(name) {
@@ -433,12 +439,12 @@
       function inferType(name) {
         const ext = getExtension(name);
         return ({
-          jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+          jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
           heic: 'image/heic', heif: 'image/heif', cr2: 'image/x-canon-cr2', dng: 'image/x-adobe-dng'
         })[ext] || '';
       }
       function typeLabel(ext) {
-        return ({ jpeg: 'JPG', jpg: 'JPG', png: 'PNG', webp: 'WEBP', heic: 'HEIC', heif: 'HEIF', cr2: 'CR2 RAW', dng: 'DNG RAW' })[ext] || ext.toUpperCase();
+        return ({ jpeg: 'JPG', jpg: 'JPG', png: 'PNG', webp: 'WEBP', gif: 'GIF', heic: 'HEIC', heif: 'HEIF', cr2: 'CR2 RAW', dng: 'DNG RAW' })[ext] || ext.toUpperCase();
       }
       function renderFiles() {
         $('fileCount').textContent = `${state.files.length} photo${state.files.length === 1 ? '' : 's'}`;
@@ -597,6 +603,55 @@
           await raw.close();
         }
       }
+      async function getGifuct() {
+        if (!gifuctPromise) gifuctPromise = import(GIFUCT_MODULE).catch((error) => { gifuctPromise = null; throw new Error(`Could not load the animated GIF decoder: ${error.message || error}`); });
+        return gifuctPromise;
+      }
+      async function decodeGifFrames(file) {
+        const gifuct = await getGifuct();
+        const parsed = gifuct.parseGIF(await file.arrayBuffer());
+        const frames = gifuct.decompressFrames(parsed, true);
+        if (!frames.length) throw new Error(`No frames found in ${file.name}.`);
+        if (frames.length > 500) throw new Error(`${file.name} contains more than 500 frames; reduce the animation before importing it.`);
+        const width = parsed.lsd.width, height = parsed.lsd.height;
+        if (width * height > 50000000) throw new Error(`${file.name} is too large to decode safely.`);
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Your browser could not create a canvas for the GIF.');
+        ctx.clearRect(0, 0, width, height);
+        let restore = null;
+        const output = [];
+        for (const frame of frames) {
+          if (restore) { ctx.putImageData(restore, 0, 0); restore = null; }
+          if (frame.disposalType === 3) restore = ctx.getImageData(0, 0, width, height);
+          const patch = new ImageData(new Uint8ClampedArray(frame.patch), frame.dims.width, frame.dims.height);
+          ctx.putImageData(patch, frame.dims.left, frame.dims.top);
+          const snapshot = document.createElement('canvas'); snapshot.width = width; snapshot.height = height;
+          snapshot.getContext('2d').drawImage(canvas, 0, 0);
+          output.push({ canvas: snapshot, delay: Math.max(20, frame.delay || 100) });
+          if (frame.disposalType === 2) ctx.clearRect(frame.dims.left, frame.dims.top, frame.dims.width, frame.dims.height);
+        }
+        canvas.width = canvas.height = 1;
+        return output;
+      }
+      async function getGifEncoder() {
+        if (!gifEncoderPromise) gifEncoderPromise = loadScript(GIF_ENCODER_SCRIPT).then(() => {
+          if (typeof window.GIF !== 'function') throw new Error('The GIF encoder did not initialise.');
+          return window.GIF;
+        }).catch((error) => { gifEncoderPromise = null; throw error; });
+        return gifEncoderPromise;
+      }
+      async function encodeGif(frames) {
+        const GIF = await getGifEncoder();
+        const width = frames[0].canvas.width, height = frames[0].canvas.height;
+        const encoder = new GIF({ workers: 2, quality: 10, width, height, workerScript: GIF_WORKER_SCRIPT, repeat: 0 });
+        for (const frame of frames) encoder.addFrame(frame.canvas, { delay: frame.delay || 100, copy: true });
+        return new Promise((resolve, reject) => {
+          encoder.on('finished', resolve);
+          encoder.on('abort', () => reject(new Error('GIF export was cancelled.')));
+          try { encoder.render(); } catch (error) { reject(error); }
+        });
+      }
       async function loadBitmap(file) {
         const ext = getExtension(file.name);
         if (ext === 'cr2' || ext === 'dng') return loadRawBitmap(file);
@@ -617,7 +672,10 @@
       }
       async function renderPhoto(item, settings, mime, quality) {
         const bitmap = await loadBitmap(item.file);
-        try {
+        try { return await renderBitmap(bitmap, item.file.name, settings, mime, quality); }
+        finally { if (typeof bitmap.close === 'function') bitmap.close(); }
+      }
+      async function renderBitmap(bitmap, fileName, settings, mime, quality) {
           let outW, outH, borderPx;
           if (settings.original) {
             outW = bitmap.width; outH = bitmap.height;
@@ -656,9 +714,6 @@
           canvas.width = 1; canvas.height = 1;
           blob = await addResolutionMetadata(blob, mime, settings.dpi);
           return blob;
-        } finally {
-          if (typeof bitmap.close === 'function') bitmap.close();
-        }
       }
       function crc32(bytes) {
         let crc = -1;
@@ -814,15 +869,39 @@
         setProgress(0, state.files.length, 'Preparing the first photo…');
         const isMosaic = outputFormat.value === 'application/pdf-mosaic';
         const isPdf = outputFormat.value === 'application/pdf' || isMosaic;
-        const mime = isPdf ? 'image/jpeg' : outputFormat.value;
-        const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
+        const isGif = outputFormat.value === 'image/gif';
+        const mime = isPdf ? 'image/jpeg' : isGif ? 'image/png' : outputFormat.value;
+        const extension = isGif ? 'gif' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
         const quality = Number($('quality').value) / 100;
         const entries = [], usedNames = new Set(), filesToProcess = [...state.files];
         try {
           for (let i = 0; i < filesToProcess.length; i++) {
             const item = filesToProcess[i]; setProgress(i, filesToProcess.length, `Processing ${item.file.name}`);
-            const blob = await renderPhoto(item, settings, mime, quality);
-            const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+            let blob;
+            if (isGif) {
+              const frames = item.ext === 'gif' ? await decodeGifFrames(item.file) : [{ canvas: await loadBitmap(item.file), delay: 100 }];
+              const rendered = [];
+              try {
+                for (let f = 0; f < frames.length; f++) {
+                  const frameCanvas = frames[f].canvas;
+                  const frameBlob = await renderBitmap(frameCanvas, item.file.name, settings, 'image/png', quality);
+                  const renderedCanvas = document.createElement('canvas');
+                  const bitmap = await createImageBitmap(frameBlob);
+                  renderedCanvas.width = bitmap.width; renderedCanvas.height = bitmap.height;
+                  renderedCanvas.getContext('2d').drawImage(bitmap, 0, 0);
+                  if (bitmap.close) bitmap.close();
+                  rendered.push({ canvas: renderedCanvas, delay: frames[f].delay || 100 });
+                  if (f % 10 === 0) setProgress(i, filesToProcess.length, `Rendering GIF frame ${f + 1} of ${frames.length} in ${item.file.name}…`);
+                }
+                blob = await encodeGif(rendered);
+              } finally {
+                for (const frame of frames) if (frame.canvas && frame.canvas.close) frame.canvas.close();
+                for (const frame of rendered) frame.canvas.width = frame.canvas.height = 1;
+              }
+            } else {
+              blob = await renderPhoto(item, settings, mime, quality);
+            }
+            const ext = isGif ? 'gif' : blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
             entries.push({ name: getUniqueOutputName(item.file.name, ext || extension, usedNames), blob });
             setProgress(i + 1, filesToProcess.length, `Finished ${item.file.name}`);
             await new Promise(resolve => setTimeout(resolve, 0));
@@ -937,7 +1016,8 @@
         'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/flashraw.wasm',
         'https://cdn.jsdelivr.net/npm/flashraw@0.4.0/dist/flashraw_simd_jxl.wasm',
         'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs',
-        'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs'
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs',
+        GIFUCT_MODULE, GIF_ENCODER_SCRIPT, GIF_WORKER_SCRIPT
       ];
       let installPromptEvent = null;
 
@@ -971,7 +1051,7 @@
           const rawModule = await import(OFFLINE_DECODER_ASSETS[1]);
           if (!rawModule.FlashRaw) throw new Error('RAW decoder did not initialise.');
           flashRawPromise = Promise.resolve(rawModule.FlashRaw);
-          help.textContent = 'Offline support is prepared. HEIC, CR2 and DNG decoders are cached on this device.';
+          help.textContent = 'Offline support is prepared. HEIC, CR2, DNG and GIF decoders are cached on this device.';
           $('offlineState').textContent = 'Offline-ready';
         } catch (error) {
           console.error(error);
@@ -1033,7 +1113,7 @@
         const mosaic = outputFormat.value === 'application/pdf-mosaic';
         $('mosaicSheetField').hidden = !mosaic;
         $('mosaicCustomSize').classList.toggle('visible', mosaic && $('mosaicSheetSize').value === 'custom');
-        $('qualityField').style.opacity = ['image/png', 'application/pdf', 'application/pdf-mosaic'].includes(outputFormat.value) ? '.45' : '1';
+        $('qualityField').style.opacity = ['image/png', 'application/pdf', 'application/pdf-mosaic', 'image/gif'].includes(outputFormat.value) ? '.45' : '1';
         processButton.lastChild.textContent = mosaic ? ' Create mosaic PDF' : ' Process photos & create ZIP';
       }
       outputFormat.addEventListener('change', updateFormatOptions);
