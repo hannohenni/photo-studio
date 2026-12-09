@@ -355,6 +355,7 @@
       const GIF_WORKER_SCRIPT = 'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js';
       let gifuctPromise = null;
       let gifEncoderPromise = null;
+      let gifWorkerUrlPromise = null;
       let pdfJsPromise = null;
       let flashRawPromise = null;
       let heic2anyPromise = null;
@@ -641,10 +642,20 @@
         }).catch((error) => { gifEncoderPromise = null; throw error; });
         return gifEncoderPromise;
       }
+      async function getGifWorkerUrl() {
+        if (!gifWorkerUrlPromise) gifWorkerUrlPromise = fetch(GIF_WORKER_SCRIPT).then((response) => {
+          if (!response.ok) throw new Error('Could not download the GIF encoder worker.');
+          return response.text();
+        }).then((source) => URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))).catch((error) => {
+          gifWorkerUrlPromise = null; throw error;
+        });
+        return gifWorkerUrlPromise;
+      }
       async function encodeGif(frames) {
         const GIF = await getGifEncoder();
+        const workerScript = await getGifWorkerUrl();
         const width = frames[0].canvas.width, height = frames[0].canvas.height;
-        const encoder = new GIF({ workers: 2, quality: 10, width, height, workerScript: GIF_WORKER_SCRIPT, repeat: 0 });
+        const encoder = new GIF({ workers: 2, quality: 10, width, height, workerScript, repeat: 0 });
         for (const frame of frames) encoder.addFrame(frame.canvas, { delay: frame.delay || 100, copy: true });
         return new Promise((resolve, reject) => {
           encoder.on('finished', resolve);
@@ -681,7 +692,7 @@
             outW = bitmap.width; outH = bitmap.height;
             borderPx = settings.border / 10 / 2.54 * settings.dpi;
             if (borderPx * 2 >= Math.min(outW, outH)) {
-              throw new Error(`The border is too wide for ${item.file.name} at its original dimensions. Reduce the border width.`);
+              throw new Error(`The border is too wide for ${fileName} at its original dimensions. Reduce the border width.`);
             }
           } else {
             const landscape = bitmap.width >= bitmap.height;
@@ -692,7 +703,7 @@
             borderPx = settings.border / 10 / 2.54 * settings.dpi;
           }
           if (outW * outH > 80000000 || Math.max(outW, outH) > 12000) {
-            throw new Error(`${item.file.name} is too large to process safely at these settings.`);
+            throw new Error(`${fileName} is too large to process safely at these settings.`);
           }
           const innerW = outW - borderPx * 2;
           const innerH = outH - borderPx * 2;
