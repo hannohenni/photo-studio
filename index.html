@@ -625,8 +625,11 @@
         for (const frame of frames) {
           if (restore) { ctx.putImageData(restore, 0, 0); restore = null; }
           if (frame.disposalType === 3) restore = ctx.getImageData(0, 0, width, height);
-          const patch = new ImageData(new Uint8ClampedArray(frame.patch), frame.dims.width, frame.dims.height);
-          ctx.putImageData(patch, frame.dims.left, frame.dims.top);
+          const patchCanvas = document.createElement('canvas');
+          patchCanvas.width = frame.dims.width; patchCanvas.height = frame.dims.height;
+          patchCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(frame.patch), frame.dims.width, frame.dims.height), 0, 0);
+          ctx.drawImage(patchCanvas, frame.dims.left, frame.dims.top);
+          patchCanvas.width = patchCanvas.height = 1;
           const snapshot = document.createElement('canvas'); snapshot.width = width; snapshot.height = height;
           snapshot.getContext('2d').drawImage(canvas, 0, 0);
           output.push({ canvas: snapshot, delay: Math.max(20, frame.delay || 100) });
