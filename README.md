@@ -47,7 +47,7 @@ On supported browsers, use the **Install app** button when it appears. On iPhone
 
 ## Updating the app
 
-When you publish a new version, change `CACHE_VERSION` in `sw.js` whenever you publish another update (for example, from `photo-studio-v6` to `photo-studio-v7`). The new service worker will install a fresh app-shell cache and remove the previous Photo Studio cache after activation.
+When you publish a new version, change `CACHE_VERSION` in `sw.js` whenever you publish another update (for example, from `photo-studio-v7` to `photo-studio-v8`). The new service worker will install a fresh app-shell cache and remove the previous Photo Studio cache after activation.
 
 ## Privacy
 
