@@ -767,7 +767,9 @@
           }
           const innerW = outW - borderPx * 2;
           const innerH = outH - borderPx * 2;
-          const scale = Math.min(innerW / bitmap.width, innerH / bitmap.height);
+          const scale = settings.original
+            ? Math.min(1, innerW / bitmap.width, innerH / bitmap.height)
+            : Math.min(innerW / bitmap.width, innerH / bitmap.height);
           const drawW = bitmap.width * scale;
           const drawH = bitmap.height * scale;
           const x = (outW - drawW) / 2;
