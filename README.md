@@ -35,7 +35,7 @@ Available print presets include 9 × 13 cm, 10 × 15 cm, 13 × 18 cm, A4 and A3,
 
 ## GIF import and export
 
-GIF files, including animated GIFs, can be imported. Choose **GIF (animated where supported)** as the output format to apply the selected print size and border to every animation frame and export an animated GIF. Frame timing and looping are retained; still images are exported as single-frame GIFs. Other output formats use the first frame of an animated GIF.
+GIF files, including animated GIFs, can be imported. Choose **GIF (animated where supported)** as the output format to apply the selected print size and border to every animation frame and export an animated GIF. Frame delays are retained and exported animations loop continuously; still images are exported as single-frame GIFs. Other output formats use the first frame of an animated GIF.
 
 ## Appearance
 
