@@ -252,20 +252,31 @@
       <aside class="panel settings" aria-labelledby="settings-title">
         <h2 class="panel-title" id="settings-title">2. Output settings</h2>
         <div class="field">
-          <label for="sizePreset">Print size <span class="hint">orientation follows each photo</span></label>
-          <select id="sizePreset">
-            <option value="10x15">10 × 15 cm</option>
-            <option value="original">Original size (keep pixel dimensions)</option>
-            <option value="9x13">9 × 13 cm</option>
-            <option value="13x18">13 × 18 cm</option>
-            <option value="a4">A4 (21 × 29.7 cm)</option>
-            <option value="a3">A3 (29.7 × 42 cm)</option>
-            <option value="custom">Custom size…</option>
-          </select>
+          <div class="two-cols">
+            <div>
+              <label for="sizeUnit">Units</label>
+              <select id="sizeUnit">
+                <option value="cm" selected>Centimetres (cm)</option>
+                <option value="px">Pixels (px)</option>
+              </select>
+            </div>
+            <div>
+              <label for="sizePreset">Print size <span class="hint">orientation follows each photo</span></label>
+              <select id="sizePreset">
+                <option value="10x15">10 × 15 cm</option>
+                <option value="original">Original size (keep pixel dimensions)</option>
+                <option value="9x13">9 × 13 cm</option>
+                <option value="13x18">13 × 18 cm</option>
+                <option value="a4">A4 (21 × 29.7 cm)</option>
+                <option value="a3">A3 (29.7 × 42 cm)</option>
+                <option value="custom">Custom size…</option>
+              </select>
+            </div>
+          </div>
           <div class="custom-size" id="customSize">
             <div class="two-cols">
-              <div><label for="customWidth">Short side</label><div class="unit-wrap"><input id="customWidth" type="number" min="2" max="60" step="0.1" value="10"><span class="unit">cm</span></div></div>
-              <div><label for="customHeight">Long side</label><div class="unit-wrap"><input id="customHeight" type="number" min="2" max="60" step="0.1" value="15"><span class="unit">cm</span></div></div>
+              <div><label id="customWidthLabel" for="customWidth">Short side</label><div class="unit-wrap"><input id="customWidth" type="number" min="2" max="60" step="0.1" value="10"><span class="unit" id="customWidthUnit">cm</span></div></div>
+              <div><label id="customHeightLabel" for="customHeight">Long side</label><div class="unit-wrap"><input id="customHeight" type="number" min="2" max="60" step="0.1" value="15"><span class="unit" id="customHeightUnit">cm</span></div></div>
             </div>
           </div>
         </div>
@@ -495,16 +506,78 @@
         $('progressStatus').textContent = message;
         $('progressStatus').classList.toggle('error', isError);
       }
+      const customSizeValues = {
+        cm: { width: 10, height: 15 },
+        px: { width: 1920, height: 1080 }
+      };
+      const lastSizePresets = { cm: '10x15', px: '1920x1080' };
+      let activeSizeUnit = 'cm';
+      function updateCustomSizeUnit() {
+        const isPixels = activeSizeUnit === 'px';
+        $('customWidthLabel').textContent = isPixels ? 'Width' : 'Short side';
+        $('customHeightLabel').textContent = isPixels ? 'Height' : 'Long side';
+        $('customWidthUnit').textContent = isPixels ? 'px' : 'cm';
+        $('customHeightUnit').textContent = isPixels ? 'px' : 'cm';
+        $('customWidth').min = isPixels ? '1' : '2';
+        $('customWidth').max = isPixels ? '12000' : '60';
+        $('customWidth').step = isPixels ? '1' : '0.1';
+        $('customHeight').min = isPixels ? '1' : '2';
+        $('customHeight').max = isPixels ? '12000' : '60';
+        $('customHeight').step = isPixels ? '1' : '0.1';
+        $('customWidth').value = customSizeValues[activeSizeUnit].width;
+        $('customHeight').value = customSizeValues[activeSizeUnit].height;
+        $('customSize').classList.toggle('visible', $('sizePreset').value === 'custom');
+      }
+      function setPrintSizeUnit(nextUnit) {
+        if (nextUnit === activeSizeUnit) return;
+        if ($('sizePreset').value === 'custom') {
+          customSizeValues[activeSizeUnit] = {
+            width: Number($('customWidth').value),
+            height: Number($('customHeight').value)
+          };
+        }
+        lastSizePresets[activeSizeUnit] = $('sizePreset').value;
+        activeSizeUnit = nextUnit;
+        if (nextUnit === 'px') {
+          $('sizePreset').innerHTML = [
+            '<option value="1920x1080">1920 × 1080 px (Full HD)</option>',
+            '<option value="3840x2160">3840 × 2160 px (4K UHD)</option>',
+            '<option value="custom">Custom pixels…</option>'
+          ].join('');
+        } else {
+          $('sizePreset').innerHTML = [
+            '<option value="10x15">10 × 15 cm</option>',
+            '<option value="original">Original size (keep pixel dimensions)</option>',
+            '<option value="9x13">9 × 13 cm</option>',
+            '<option value="13x18">13 × 18 cm</option>',
+            '<option value="a4">A4 (21 × 29.7 cm)</option>',
+            '<option value="a3">A3 (29.7 × 42 cm)</option>',
+            '<option value="custom">Custom size…</option>'
+          ].join('');
+        }
+        $('sizePreset').value = lastSizePresets[nextUnit];
+        updateCustomSizeUnit();
+      }
       function getDimensions() {
         const preset = $('sizePreset').value;
-        if (preset === 'original') return { original: true };
+        const isPixels = activeSizeUnit === 'px';
+        if (preset === 'original') return { original: true, pixels: true };
         if (preset === 'custom') {
-          return { width: Number($('customWidth').value), height: Number($('customHeight').value), original: false };
+          return {
+            width: Number($('customWidth').value),
+            height: Number($('customHeight').value),
+            original: false,
+            pixels: isPixels
+          };
         }
-        if (preset === 'a4') return { width: 21, height: 29.7, original: false };
-        if (preset === 'a3') return { width: 29.7, height: 42, original: false };
-        const [w, h] = preset.split('x').map(Number);
-        return { width: w, height: h, original: false };
+        if (isPixels) {
+          const [width, height] = preset.split('x').map(Number);
+          return { width, height, original: false, pixels: true };
+        }
+        if (preset === 'a4') return { width: 21, height: 29.7, original: false, pixels: false };
+        if (preset === 'a3') return { width: 29.7, height: 42, original: false, pixels: false };
+        const [width, height] = preset.split('x').map(Number);
+        return { width, height, original: false, pixels: false };
       }
       function getMosaicSheetDimensions() {
         const preset = $('mosaicSheetSize').value;
@@ -520,17 +593,29 @@
         }
         if (!dimensions.original) {
           const { width, height } = dimensions;
-          if (!Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2 || width > 60 || height > 60) {
-            throw new Error('Enter a print width and height between 2 and 60 cm.');
-          }
-          if (border * 2 >= Math.min(width, height) * 10) {
-            throw new Error('The border must be smaller than half the short side of the print.');
-          }
           const dpi = Number($('dpi').value);
-          const pxW = Math.round(width / 2.54 * dpi);
-          const pxH = Math.round(height / 2.54 * dpi);
-          if (pxW * pxH > 80000000 || Math.max(pxW, pxH) > 12000) {
-            throw new Error('These settings create an image that is too large. Choose a smaller size or resolution.');
+          if (dimensions.pixels) {
+            if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 12000 || height > 12000) {
+              throw new Error('Enter pixel width and height as whole numbers between 1 and 12,000.');
+            }
+            if (border / 25.4 * dpi * 2 >= Math.min(width, height)) {
+              throw new Error('The border is too wide for these pixel dimensions at the selected DPI.');
+            }
+            if (width * height > 80000000) {
+              throw new Error('These pixel dimensions create an image that is too large. Choose a smaller size.');
+            }
+          } else {
+            if (!Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2 || width > 60 || height > 60) {
+              throw new Error('Enter a print width and height between 2 and 60 cm.');
+            }
+            if (border * 2 >= Math.min(width, height) * 10) {
+              throw new Error('The border must be smaller than half the short side of the print.');
+            }
+            const pxW = Math.round(width / 2.54 * dpi);
+            const pxH = Math.round(height / 2.54 * dpi);
+            if (pxW * pxH > 80000000 || Math.max(pxW, pxH) > 12000) {
+              throw new Error('These settings create an image that is too large. Choose a smaller size or resolution.');
+            }
           }
         }
         const dpi = Number($('dpi').value);
@@ -754,6 +839,12 @@
             if (borderPx * 2 >= Math.min(outW, outH)) {
               throw new Error(`The border is too wide for ${fileName} at its original dimensions. Reduce the border width.`);
             }
+          } else if (settings.pixels) {
+            const landscape = bitmap.width >= bitmap.height;
+            outW = Math.round(landscape ? settings.width : settings.height);
+            outH = Math.round(landscape ? settings.height : settings.width);
+            // The border remains a physical measurement in mm; DPI converts it to pixels.
+            borderPx = settings.border / 25.4 * settings.dpi;
           } else {
             const landscape = bitmap.width >= bitmap.height;
             const shortCm = Math.min(settings.width, settings.height);
@@ -984,7 +1075,9 @@
             await new Promise(resolve => setTimeout(resolve, 0));
           }
           let downloadBlob, downloadName, resultTitle, resultDescription, statusMessage;
-          const size = getDimensions(), label = size.original ? 'Original pixel dimensions' : `${size.width} × ${size.height} cm`;
+          const size = getDimensions();
+          const label = size.original ? 'Original pixel dimensions' : `${size.width} × ${size.height} ${size.pixels ? 'px' : 'cm'}`;
+          const sizeFileSuffix = size.original ? 'original-size' : `${size.width}x${size.height}${size.pixels ? 'px' : 'cm'}`;
           if (isMosaic) {
             const sheet = getMosaicSheetDimensions(); $('progressTitle').textContent = 'Arranging photos on the mosaic sheet…';
             const mosaic = await makeMosaic(entries, settings.dpi, sheet);
@@ -996,13 +1089,13 @@
           } else if (isPdf) {
             $('progressTitle').textContent = 'Combining photos into one PDF…';
             downloadBlob = await makePdf(entries, settings.dpi);
-            downloadName = `photo-studio-${size.original ? 'original-size' : `${size.width}x${size.height}cm`}.pdf`;
+            downloadName = `photo-studio-${sizeFileSuffix}.pdf`;
             resultTitle = `${entries.length} photos combined into one PDF`;
             resultDescription = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · one photo per page · ${formatBytes(downloadBlob.size)}`;
             statusMessage = 'All photos are in the PDF document.';
           } else {
             $('progressTitle').textContent = 'Packing your ZIP file…'; downloadBlob = await makeZip(entries);
-            downloadName = `bordered-photos-${size.original ? 'original-size' : `${size.width}x${size.height}cm`}.zip`;
+            downloadName = `bordered-photos-${sizeFileSuffix}.zip`;
             resultTitle = `${entries.length} bordered photos ready`;
             resultDescription = `${label} · ${$('borderWidth').value} mm border · ${$('dpi').value} DPI · ${extension.toUpperCase()} images in a ZIP · ${formatBytes(downloadBlob.size)}`;
             statusMessage = 'Your original photos have not been changed.';
@@ -1184,7 +1277,17 @@
       for (const eventName of ['dragenter', 'dragover']) dropZone.addEventListener(eventName, (event) => { event.preventDefault(); dropZone.classList.add('dragover'); });
       for (const eventName of ['dragleave', 'drop']) dropZone.addEventListener(eventName, (event) => { event.preventDefault(); dropZone.classList.remove('dragover'); });
       dropZone.addEventListener('drop', (event) => addFiles(event.dataTransfer.files));
-      $('sizePreset').addEventListener('change', () => $('customSize').classList.toggle('visible', $('sizePreset').value === 'custom'));
+      $('sizePreset').addEventListener('change', () => {
+        lastSizePresets[activeSizeUnit] = $('sizePreset').value;
+        $('customSize').classList.toggle('visible', $('sizePreset').value === 'custom');
+      });
+      $('sizeUnit').addEventListener('change', () => setPrintSizeUnit($('sizeUnit').value));
+      $('customWidth').addEventListener('input', () => {
+        customSizeValues[activeSizeUnit].width = Number($('customWidth').value);
+      });
+      $('customHeight').addEventListener('input', () => {
+        customSizeValues[activeSizeUnit].height = Number($('customHeight').value);
+      });
       $('quality').addEventListener('input', () => $('qualityValue').textContent = `${$('quality').value}%`);
       function updateFormatOptions() {
         const mosaic = outputFormat.value === 'application/pdf-mosaic';
