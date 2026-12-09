@@ -1,5 +1,5 @@
 /* Photo Studio PWA service worker — cache-first app shell + runtime CDN cache. */
-const CACHE_VERSION = 'photo-studio-v8';
+const CACHE_VERSION = 'photo-studio-v9';;
 const CORE_CACHE = `${CACHE_VERSION}-core`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const CORE_FILES = [
@@ -40,9 +40,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  // Runtime-cache pinned third-party decoder modules and their WebAssembly files.
-  // This allows HEIC/RAW import to continue working after those assets have been
-  // downloaded once, even when the device is later offline.
+  // Runtime-cache pinned third-party image decoder/encoder modules, workers and
+  // WebAssembly files. GIF, HEIC and RAW processing can therefore work offline
+  // after the user has prepared offline support once.
   if (url.hostname === 'cdn.jsdelivr.net') {
     event.respondWith((async () => {
       const cache = await caches.open(RUNTIME_CACHE);

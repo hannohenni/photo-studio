@@ -1,6 +1,6 @@
 # Photo Studio — Progressive Web App
 
-Photo Studio is a browser-based batch photo tool. It can be installed as an app, follows your device’s light or dark appearance automatically, and keeps its application files available offline after the first online visit.
+Photo Studio is a browser-based batch photo tool. It can be installed as an app, follows your device’s light or dark appearance automatically, and keeps its application files available offline after the first online visit. It imports static and animated GIFs and can export processed photos as animated GIF files.
 
 ## Publish on GitHub Pages
 
@@ -24,10 +24,10 @@ The manifest and service worker use relative paths, so both a user/organization 
 ## Enable offline use
 
 - The app shell (HTML, manifest and icons) is cached automatically on the first online visit.
-- For offline use of **HEIC, CR2 and DNG**, open Photo Studio while online and click **Prepare offline support** once. This caches the HEIC converter, RAW decoder module and its WebAssembly binaries on that device.
+- For offline use of **GIF export, HEIC, CR2 and DNG**, open Photo Studio while online and click **Prepare offline support** once. This caches the GIF decoder, GIF encoder and worker, the HEIC converter, the RAW decoder module and its WebAssembly binaries on that device.
 - Once the cache preparation has completed, disconnect from the internet and reload the page to test offline mode.
 
-The HEIC/RAW decoder libraries are downloaded from jsDelivr the first time offline support is prepared. The service worker caches them locally; the photo files themselves are never sent to a server. If you skip decoder preparation, standard browser-readable formats (JPG, PNG and WebP) still work offline, but HEIC/RAW decoding may require an internet connection until its decoder assets have been cached.
+The GIF, HEIC and RAW decoder/encoder libraries are downloaded from jsDelivr the first time offline support is prepared. The service worker caches them locally; the photo files themselves are never sent to a server. GIF files can still be imported and previewed by the browser without preparing the extra libraries, but animated GIF export and HEIC/RAW decoding require the relevant assets to be cached or an internet connection.
 
 ## Print sizes and PDF export
 
@@ -35,7 +35,7 @@ Available print presets include 9 × 13 cm, 10 × 15 cm, 13 × 18 cm, A4 and A3,
 
 ## GIF import and export
 
-GIF files, including animated GIFs, can be imported. Choose **GIF (animated where supported)** as the output format to apply the selected print size and border to every animation frame and export an animated GIF. Frame delays are retained and exported animations loop continuously; still images are exported as single-frame GIFs. Other output formats use the first frame of an animated GIF.
+GIF files, including animated GIFs, can be imported. Choose **GIF (preserve animation)** as the output format to apply the selected print size and border to every animation frame and export an animated GIF. Frame delays and the source GIF's loop setting are retained; GIFs without a loop extension play once. Still images are exported as single-frame GIFs. Other output formats use the first frame of an animated GIF. Large animations are limited to protect browser memory; reduce the frame count or dimensions if the app reports that an animation is too large.
 
 ## Appearance
 
@@ -47,8 +47,8 @@ On supported browsers, use the **Install app** button when it appears. On iPhone
 
 ## Updating the app
 
-When you publish a new version, change `CACHE_VERSION` in `sw.js` whenever you publish another update (for example, from `photo-studio-v7` to `photo-studio-v8`). The new service worker will install a fresh app-shell cache and remove the previous Photo Studio cache after activation.
+When you publish a new version, change `CACHE_VERSION` in `sw.js` whenever you publish another update (for example, from `photo-studio-v9` to `photo-studio-v10`). The new service worker will install a fresh app-shell cache and remove the previous Photo Studio cache after activation.
 
 ## Privacy
 
-All image processing runs locally in the browser. The service worker only caches the app files and the HEIC/RAW decoder libraries; it does not upload selected photos.
+All image processing runs locally in the browser. The service worker only caches the app files and the GIF, HEIC and RAW decoder/encoder libraries; it does not upload selected photos.

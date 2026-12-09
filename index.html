@@ -221,7 +221,7 @@
         </div>
       </div>
       <h1>Photo Studio</h1>
-      <p class="intro">Prepare a batch of photos for printing. Add consistent white borders, choose a standard or custom print size—or keep each photo at its original pixel dimensions—set the resolution and output format, then download everything together as a ZIP. Supports JPG, PNG, WebP, GIF, HEIC, Canon CR2, DNG and multi-page PDF imports.</p>
+      <p class="intro">Prepare a batch of photos for printing. Add consistent white borders, choose a standard or custom print size—or keep each photo at its original pixel dimensions—set the resolution and output format, then download everything together as a ZIP. Supports JPG, PNG, animated GIF, WebP, HEIC, Canon CR2, DNG and multi-page PDF imports. Animated GIF export retains frame timing and the original loop setting while applying the selected print size and border.</p>
     </header>
 
     <div class="layout">
@@ -287,7 +287,7 @@
             <option value="image/jpeg">JPEG</option>
             <option value="image/png">PNG</option>
             <option value="image/webp">WebP</option>
-            <option value="image/gif">GIF (animated)</option>
+            <option value="image/gif">GIF (preserve animation)</option>
             <option value="application/pdf">PDF (all photos in one document)</option>
             <option value="application/pdf-mosaic">PDF (mosaic — multiple photos per sheet)</option>
           </select>
@@ -608,6 +608,17 @@
         if (!gifuctPromise) gifuctPromise = import(GIFUCT_MODULE).catch((error) => { gifuctPromise = null; throw new Error(`Could not load the animated GIF decoder: ${error.message || error}`); });
         return gifuctPromise;
       }
+      function getGifRepeatCount(parsed) {
+        // NETSCAPE2.0 stores the loop count in a three-byte application sub-block.
+        // Zero means repeat forever; a missing extension means play once.
+        const extension = (parsed.frames || []).find((part) =>
+          part.application && ['NETSCAPE2.0', 'ANIMEXTS1.0'].includes(part.application.id)
+        );
+        const blocks = extension && extension.application.blocks;
+        return blocks && blocks.length >= 3 && blocks[0] === 1
+          ? (blocks[1] | (blocks[2] << 8))
+          : -1;
+      }
       async function decodeGifFrames(file) {
         const gifuct = await getGifuct();
         const parsed = gifuct.parseGIF(await file.arrayBuffer());
@@ -616,27 +627,70 @@
         if (frames.length > 500) throw new Error(`${file.name} contains more than 500 frames; reduce the animation before importing it.`);
         const width = parsed.lsd.width, height = parsed.lsd.height;
         if (width * height > 50000000) throw new Error(`${file.name} is too large to decode safely.`);
-        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('Your browser could not create a canvas for the GIF.');
-        ctx.clearRect(0, 0, width, height);
-        let restore = null;
-        const output = [];
-        for (const frame of frames) {
-          if (restore) { ctx.putImageData(restore, 0, 0); restore = null; }
-          if (frame.disposalType === 3) restore = ctx.getImageData(0, 0, width, height);
-          const patchCanvas = document.createElement('canvas');
-          patchCanvas.width = frame.dims.width; patchCanvas.height = frame.dims.height;
-          patchCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(frame.patch), frame.dims.width, frame.dims.height), 0, 0);
-          ctx.drawImage(patchCanvas, frame.dims.left, frame.dims.top);
-          patchCanvas.width = patchCanvas.height = 1;
-          const snapshot = document.createElement('canvas'); snapshot.width = width; snapshot.height = height;
-          snapshot.getContext('2d').drawImage(canvas, 0, 0);
-          output.push({ canvas: snapshot, delay: Math.max(20, frame.delay || 100) });
-          if (frame.disposalType === 2) ctx.clearRect(frame.dims.left, frame.dims.top, frame.dims.width, frame.dims.height);
+        if (width * height * frames.length > 80000000) {
+          throw new Error(`${file.name} is too large to process as an animation. Reduce the frame count or image dimensions first.`);
         }
-        canvas.width = canvas.height = 1;
-        return output;
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d', { alpha: true });
+        if (!ctx) throw new Error('Your browser could not create a canvas for the GIF.');
+        const patchCanvas = document.createElement('canvas');
+        const backgroundIndex = parsed.lsd.backgroundColorIndex;
+        const background = parsed.gct && parsed.gct[backgroundIndex];
+        const transparentBackground = frames.some((frame) => {
+          if (frame.transparentIndex !== backgroundIndex) return false;
+          const transparentColor = frame.colorTable && frame.colorTable[frame.transparentIndex];
+          return !background || !transparentColor || transparentColor.every((channel, index) => channel === background[index]);
+        });
+        const restoreBackground = (rect) => {
+          if (transparentBackground || !background) {
+            ctx.clearRect(rect.left, rect.top, rect.width, rect.height);
+          } else {
+            ctx.fillStyle = `rgb(${background[0]}, ${background[1]}, ${background[2]})`;
+            ctx.fillRect(rect.left, rect.top, rect.width, rect.height);
+          }
+        };
+        restoreBackground({ left: 0, top: 0, width, height });
+        let previousFrame = null, previousRestore = null;
+        const output = [];
+        try {
+          for (const frame of frames) {
+            // Apply the previous frame's disposal after saving its displayed state.
+            if (previousFrame) {
+              const previousDims = previousFrame.dims;
+              if (previousFrame.disposalType === 2) {
+                restoreBackground({ left: previousDims.left, top: previousDims.top, width: previousDims.width, height: previousDims.height });
+              } else if (previousFrame.disposalType === 3 && previousRestore) {
+                ctx.putImageData(previousRestore, 0, 0);
+              }
+            }
+            const restoreBeforeFrame = frame.disposalType === 3 ? ctx.getImageData(0, 0, width, height) : null;
+            const dims = frame.dims;
+            if (!frame.patch || frame.patch.length !== dims.width * dims.height * 4) {
+              throw new Error(`Could not decode a frame in ${file.name}.`);
+            }
+            // Draw the patch through a temporary canvas: putImageData on the
+            // destination would overwrite transparent pixels instead of blending.
+            patchCanvas.width = dims.width; patchCanvas.height = dims.height;
+            const patchContext = patchCanvas.getContext('2d', { alpha: true });
+            if (!patchContext) throw new Error('Your browser could not create a GIF frame canvas.');
+            patchContext.putImageData(new ImageData(new Uint8ClampedArray(frame.patch), dims.width, dims.height), 0, 0);
+            ctx.drawImage(patchCanvas, dims.left, dims.top);
+            const snapshot = document.createElement('canvas'); snapshot.width = width; snapshot.height = height;
+            const snapshotContext = snapshot.getContext('2d');
+            if (!snapshotContext) throw new Error('Your browser could not save a GIF frame.');
+            snapshotContext.drawImage(canvas, 0, 0);
+            output.push({ canvas: snapshot, delay: Math.max(20, frame.delay || 100) });
+            previousFrame = frame;
+            previousRestore = restoreBeforeFrame;
+          }
+        } catch (error) {
+          for (const frame of output) frame.canvas.width = frame.canvas.height = 1;
+          throw error;
+        } finally {
+          canvas.width = canvas.height = 1;
+          patchCanvas.width = patchCanvas.height = 1;
+        }
+        return { frames: output, repeat: getGifRepeatCount(parsed) };
       }
       async function getGifEncoder() {
         if (!gifEncoderPromise) gifEncoderPromise = loadScript(GIF_ENCODER_SCRIPT).then(() => {
@@ -654,12 +708,15 @@
         });
         return gifWorkerUrlPromise;
       }
-      async function encodeGif(frames) {
+      async function encodeGif(frames, repeat = 0) {
         const GIF = await getGifEncoder();
         const workerScript = await getGifWorkerUrl();
         const width = frames[0].canvas.width, height = frames[0].canvas.height;
-        const encoder = new GIF({ workers: 2, quality: 10, width, height, workerScript, repeat: 0 });
-        for (const frame of frames) encoder.addFrame(frame.canvas, { delay: frame.delay || 100, copy: true });
+        const encoder = new GIF({ workers: 2, quality: 10, width, height, workerScript, repeat });
+        for (const frame of frames) {
+          encoder.addFrame(frame.canvas, { delay: frame.delay || 100, copy: true });
+          frame.canvas.width = frame.canvas.height = 1;
+        }
         return new Promise((resolve, reject) => {
           encoder.on('finished', resolve);
           encoder.on('abort', () => reject(new Error('GIF export was cancelled.')));
@@ -689,7 +746,7 @@
         try { return await renderBitmap(bitmap, item.file.name, settings, mime, quality); }
         finally { if (typeof bitmap.close === 'function') bitmap.close(); }
       }
-      async function renderBitmap(bitmap, fileName, settings, mime, quality) {
+      function renderBitmapCanvas(bitmap, fileName, settings) {
           let outW, outH, borderPx;
           if (settings.original) {
             outW = bitmap.width; outH = bitmap.height;
@@ -710,9 +767,7 @@
           }
           const innerW = outW - borderPx * 2;
           const innerH = outH - borderPx * 2;
-          const scale = settings.original
-            ? Math.min(1, innerW / bitmap.width, innerH / bitmap.height)
-            : Math.min(innerW / bitmap.width, innerH / bitmap.height);
+          const scale = Math.min(innerW / bitmap.width, innerH / bitmap.height);
           const drawW = bitmap.width * scale;
           const drawH = bitmap.height * scale;
           const x = (outW - drawW) / 2;
@@ -724,6 +779,10 @@
           ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, outW, outH);
           ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(bitmap, x, y, drawW, drawH);
+          return canvas;
+      }
+      async function renderBitmap(bitmap, fileName, settings, mime, quality) {
+          const canvas = renderBitmapCanvas(bitmap, fileName, settings);
           let blob = await canvasBlob(canvas, mime, quality);
           canvas.width = 1; canvas.height = 1;
           blob = await addResolutionMetadata(blob, mime, settings.dpi);
@@ -893,23 +952,25 @@
             const item = filesToProcess[i]; setProgress(i, filesToProcess.length, `Processing ${item.file.name}`);
             let blob;
             if (isGif) {
-              const frames = item.ext === 'gif' ? await decodeGifFrames(item.file) : [{ canvas: await loadBitmap(item.file), delay: 100 }];
+              const decoded = item.ext === 'gif' ? await decodeGifFrames(item.file) : null;
+              const frames = decoded ? decoded.frames : [{ canvas: await loadBitmap(item.file), delay: 100 }];
+              const repeat = decoded ? decoded.repeat : -1;
               const rendered = [];
               try {
                 for (let f = 0; f < frames.length; f++) {
                   const frameCanvas = frames[f].canvas;
-                  const frameBlob = await renderBitmap(frameCanvas, item.file.name, settings, 'image/png', quality);
-                  const renderedCanvas = document.createElement('canvas');
-                  const bitmap = await createImageBitmap(frameBlob);
-                  renderedCanvas.width = bitmap.width; renderedCanvas.height = bitmap.height;
-                  renderedCanvas.getContext('2d').drawImage(bitmap, 0, 0);
-                  if (bitmap.close) bitmap.close();
+                  const renderedCanvas = renderBitmapCanvas(frameCanvas, item.file.name, settings);
                   rendered.push({ canvas: renderedCanvas, delay: frames[f].delay || 100 });
+                  if (frameCanvas && frameCanvas.close) frameCanvas.close();
+                  else if (frameCanvas instanceof HTMLCanvasElement) frameCanvas.width = frameCanvas.height = 1;
                   if (f % 10 === 0) setProgress(i, filesToProcess.length, `Rendering GIF frame ${f + 1} of ${frames.length} in ${item.file.name}…`);
                 }
-                blob = await encodeGif(rendered);
+                blob = await encodeGif(rendered, repeat);
               } finally {
-                for (const frame of frames) if (frame.canvas && frame.canvas.close) frame.canvas.close();
+                for (const frame of frames) {
+                  if (frame.canvas && frame.canvas.close) frame.canvas.close();
+                  else if (frame.canvas instanceof HTMLCanvasElement) frame.canvas.width = frame.canvas.height = 1;
+                }
                 for (const frame of rendered) frame.canvas.width = frame.canvas.height = 1;
               }
             } else {
